@@ -25,6 +25,18 @@ namespace F1DriverSystem.Core
         }
 
         /// <summary>
+        /// Находит минимальный свободный идентификатор.
+        /// </summary>
+        /// <returns>Первый незанятый положительный идентификатор.</returns>
+        private int GetNextAvailableId()
+        {
+            var used = new HashSet<int>(repository.ReadAll().Select(x => x.Id));
+            int id = 1;
+            while (used.Contains(id)) id++;
+            return id;
+        }
+
+        /// <summary>
         /// Возвращает список всех этапов, отсортированный по идентификатору.
         /// </summary>
         /// <returns>Список этапов.</returns>
@@ -53,10 +65,7 @@ namespace F1DriverSystem.Core
         public bool AddRace(string name, string country, int laps)
         {
             if (!IsValid(name, country, laps)) return false;
-            var used = new HashSet<int>(repository.ReadAll().Select(x => x.Id));
-            int id = 1;
-            while (used.Contains(id)) id++;
-            repository.Add(new Race(id, name.Trim(), country.Trim(), laps));
+            repository.Add(new Race(GetNextAvailableId(), name.Trim(), country.Trim(), laps));
             return true;
         }
 
