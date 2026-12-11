@@ -2,27 +2,41 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using F1DriverSystem.DataAccessLayer;
+using Ninject;
 
 namespace F1DriverSystem.Core
 {
     /// <summary>
     /// Бизнес-логика системы учёта гонщиков Формулы-1. Реализует интерфейс ILogic.
-    /// Класс зависит только от абстракции IUnitOfWork, конкретная реализация
-    /// внедряется IoC-контейнером (Ninject) через конструктор.
+    /// Класс зависит только от абстракций IUnitOfWork и IDriverAnalyticsService,
+    /// конкретные реализации внедряются IoC-контейнером (Ninject) через конструктор.
+    /// Расчёты и фильтрация делегируются сервису аналитики.
     /// </summary>
     public class Logic : ILogic
     {
         private readonly IUnitOfWork unitOfWork;
         private readonly IRepository<Driver> repository;
+        private readonly IDriverAnalyticsService analytics;
 
         /// <summary>
-        /// Создаёт объект бизнес-логики с внедрённой единицей работы.
+        /// Создаёт объект бизнес-логики с внедрёнными зависимостями.
         /// </summary>
         /// <param name="unitOfWork">Единица работы, внедряемая DI-контейнером.</param>
-        public Logic(IUnitOfWork unitOfWork)
+        /// <param name="analytics">Сервис аналитических расчётов.</param>
+        [Inject]
+        public Logic(IUnitOfWork unitOfWork, IDriverAnalyticsService analytics)
         {
             this.unitOfWork = unitOfWork ?? throw new ArgumentNullException(nameof(unitOfWork));
+            this.analytics = analytics ?? throw new ArgumentNullException(nameof(analytics));
             repository = unitOfWork.Drivers;
+        }
+
+        /// <summary>
+        /// Создаёт объект бизнес-логики со стандартным сервисом аналитики.
+        /// </summary>
+        /// <param name="unitOfWork">Единица работы.</param>
+        public Logic(IUnitOfWork unitOfWork) : this(unitOfWork, new DriverAnalyticsService())
+        {
         }
 
         /// <summary>
@@ -113,25 +127,22 @@ namespace F1DriverSystem.Core
         }
 
         /// <summary>
-        /// Возвращает гонщиков указанной команды.
+        /// Возвращает гонщиков указанной команды, делегируя отбор сервису аналитики.
         /// </summary>
         /// <param name="team">Название команды.</param>
         /// <returns>Список гонщиков команды.</returns>
         public List<Driver> GetDriversByTeam(string team)
         {
-            if (string.IsNullOrWhiteSpace(team)) return new List<Driver>();
-            return repository.ReadAll().Where(x =>
-                string.Equals(x.Team, team.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+            return analytics.FilterByTeam(repository.ReadAll(), team);
         }
 
         /// <summary>
-        /// Вычисляет среднее количество очков по всем гонщикам.
+        /// Вычисляет среднее количество очков, делегируя расчёт сервису аналитики.
         /// </summary>
         /// <returns>Среднее количество очков (0, если гонщиков нет).</returns>
         public double CalculateAveragePoints()
         {
-            var drivers = repository.ReadAll();
-            return drivers.Count == 0 ? 0 : drivers.Average(x => (double)x.Points);
+            return analytics.CalculateAveragePoints(repository.ReadAll());
         }
     }
 }

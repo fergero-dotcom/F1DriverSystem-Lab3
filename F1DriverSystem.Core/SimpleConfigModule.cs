@@ -5,7 +5,7 @@ using Ninject.Modules;
 
 namespace F1DriverSystem.Core
 {
-    /// <summary>Регистрирует единицу работы и бизнес-логику в Ninject.</summary>
+    /// <summary>Регистрирует единицу работы, сервис аналитики и бизнес-логику в Ninject.</summary>
     public class SimpleConfigModule : NinjectModule
     {
         public override void Load()
@@ -23,6 +23,7 @@ namespace F1DriverSystem.Core
             Bind<IUnitOfWork>()
                 .ToMethod(context => CreateUnitOfWork(provider, connectionString))
                 .InSingletonScope();
+            Bind<IDriverAnalyticsService>().To<DriverAnalyticsService>().InSingletonScope();
             Bind<ILogic>().To<Logic>().InSingletonScope();
             Bind<IRaceLogic>().To<RaceLogic>().InSingletonScope();
         }
