@@ -20,8 +20,9 @@ namespace F1DriverSystem.Tests
             {
                 if (args.Length == 0)
                 {
-                    DriverScenarios(new MemoryRepository<Driver>(), "Unit");
-                    RaceScenarios(new MemoryRepository<Race>(), "Unit");
+                    DriverScenarios(new MemoryUnitOfWork(), "Unit");
+                    RaceScenarios(new MemoryUnitOfWork(), "Unit");
+                    SaveScenarios();
                     ContractScenarios();
                     Console.WriteLine("Database integration tests NOT RUN. Use --database on Windows with SQL Server.");
                 }
@@ -54,9 +55,16 @@ namespace F1DriverSystem.Tests
             throw new Exception("Expected " + typeof(TException).Name + ": " + name);
         }
 
-        private static void DriverScenarios(IRepository<Driver> repo, string label)
+        private static IUnitOfWork CreateUnitOfWork(string provider, string connectionString)
         {
-            var logic = new Logic(repo);
+            if (string.Equals(provider, "Dapper", StringComparison.OrdinalIgnoreCase))
+                return new DapperUnitOfWork(connectionString);
+            return new EfUnitOfWork(connectionString);
+        }
+
+        private static void DriverScenarios(IUnitOfWork unitOfWork, string label)
+        {
+            var logic = new Logic(unitOfWork);
             Check(logic.GetAllDrivers().Count == 0, label + " Driver empty");
             Check(logic.CalculateAveragePoints() == 0, label + " Driver empty average");
             Check(!logic.AddDriver(" ", "A", 1), label + " Driver blank name");
@@ -89,9 +97,9 @@ namespace F1DriverSystem.Tests
             Check(logic.GetAllDrivers().Count == 0, label + " Driver all deleted");
         }
 
-        private static void RaceScenarios(IRepository<Race> repo, string label)
+        private static void RaceScenarios(IUnitOfWork unitOfWork, string label)
         {
-            var logic = new RaceLogic(repo);
+            var logic = new RaceLogic(unitOfWork);
             Check(logic.GetAllRaces().Count == 0, label + " Race empty");
             Check(!logic.AddRace("", "A", 1), label + " Race blank name");
             Check(!logic.AddRace("A", " ", 1), label + " Race blank country");
@@ -121,6 +129,23 @@ namespace F1DriverSystem.Tests
             Check(logic.GetAllRaces().Count == 0, label + " Race all deleted");
         }
 
+        private static void SaveScenarios()
+        {
+            var unitOfWork = new MemoryUnitOfWork();
+            var drivers = new Logic(unitOfWork);
+            var races = new RaceLogic(unitOfWork);
+            Check(unitOfWork.SaveCount == 0, "UoW no Save on creation");
+            Check(!drivers.AddDriver(" ", "A", 1) && unitOfWork.SaveCount == 0, "UoW invalid Driver Add does not Save");
+            Check(drivers.AddDriver("A", "B", 1) && unitOfWork.SaveCount == 1, "UoW Driver Add saves once");
+            Check(!drivers.UpdateDriver(999, "A", "B", 1) && unitOfWork.SaveCount == 1, "UoW missing Driver Update does not Save");
+            Check(drivers.UpdateDriver(1, "A", "B", 2) && unitOfWork.SaveCount == 2, "UoW Driver Update saves");
+            Check(!drivers.DeleteDriver(999) && unitOfWork.SaveCount == 2, "UoW missing Driver Delete does not Save");
+            Check(drivers.DeleteDriver(1) && unitOfWork.SaveCount == 3, "UoW Driver Delete saves");
+            Check(races.AddRace("A", "B", 1) && unitOfWork.SaveCount == 4, "UoW Race Add saves through the same unit");
+            Check(!races.UpdateRace(999, "A", "B", 1) && unitOfWork.SaveCount == 4, "UoW missing Race Update does not Save");
+            Check(races.DeleteRace(1) && unitOfWork.SaveCount == 5, "UoW Race Delete saves");
+        }
+
         private static void ContractScenarios()
         {
             var driver = new Driver();
@@ -130,8 +155,8 @@ namespace F1DriverSystem.Tests
             ((IDomainObject)race).ID = 18;
             Check(race.Id == 18, "Race ID contract");
             Check(typeof(Driver).GetProperties().Length == 4, "Driver View has no extra ID column");
-            Throws<ArgumentNullException>(() => new Logic(null), "Driver null repository");
-            Throws<ArgumentNullException>(() => new RaceLogic(null), "Race null repository");
+            Throws<ArgumentNullException>(() => new Logic(null), "Driver null unit of work");
+            Throws<ArgumentNullException>(() => new RaceLogic(null), "Race null unit of work");
             Throws<ConfigurationErrorsException>(() => RepositoryFactory.Create<Driver>("Unknown", ""),
                 "Unknown provider rejected before connecting");
             foreach (IRepository<Driver> repo in new IRepository<Driver>[]
@@ -186,10 +211,12 @@ namespace F1DriverSystem.Tests
                 Check(initial.ReadAll().Count == 23, "Database initial seed");
                 foreach (var driver in initial.ReadAll()) initial.Delete(driver.Id);
 
-                foreach (string provider in new[] {  "Dapper" })
+                foreach (string provider in new[] { "Dapper", "EF" })
                 {
-                    DriverScenarios(RepositoryFactory.Create<Driver>(provider, connectionString), provider);
-                    RaceScenarios(RepositoryFactory.Create<Race>(provider, connectionString), provider);
+                    using (var unitOfWork = CreateUnitOfWork(provider, connectionString))
+                        DriverScenarios(unitOfWork, provider + " UoW");
+                    using (var unitOfWork = CreateUnitOfWork(provider, connectionString))
+                        RaceScenarios(unitOfWork, provider + " UoW");
                 }
 
                 var efDrivers = new EntityRepository<Driver>(connectionString);
