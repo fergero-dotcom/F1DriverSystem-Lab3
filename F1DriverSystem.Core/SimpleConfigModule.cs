@@ -1,12 +1,11 @@
 using System;
 using System.Configuration;
 using F1DriverSystem.DataAccessLayer;
-using F1DriverSystem.Models;
 using Ninject.Modules;
 
 namespace F1DriverSystem.Core
 {
-    /// <summary>Регистрирует репозитории и бизнес-логику в Ninject.</summary>
+    /// <summary>Регистрирует единицу работы и бизнес-логику в Ninject.</summary>
     public class SimpleConfigModule : NinjectModule
     {
         public override void Load()
@@ -21,14 +20,24 @@ namespace F1DriverSystem.Core
                 throw new ConfigurationErrorsException("В App.config отсутствует или пуста строка подключения F1Database.");
 
             string connectionString = setting.ConnectionString;
-            Bind<IRepository<Driver>>()
-                .ToMethod(context => RepositoryFactory.Create<Driver>(provider, connectionString))
-                .InSingletonScope();
-            Bind<IRepository<Race>>()
-                .ToMethod(context => RepositoryFactory.Create<Race>(provider, connectionString))
+            Bind<IUnitOfWork>()
+                .ToMethod(context => CreateUnitOfWork(provider, connectionString))
                 .InSingletonScope();
             Bind<ILogic>().To<Logic>().InSingletonScope();
             Bind<IRaceLogic>().To<RaceLogic>().InSingletonScope();
+        }
+
+        /// <summary>
+        /// Создаёт единицу работы выбранного провайдера.
+        /// </summary>
+        /// <param name="provider">Провайдер доступа к данным: EF или Dapper.</param>
+        /// <param name="connectionString">Строка подключения к базе данных.</param>
+        /// <returns>Единица работы указанного провайдера.</returns>
+        private static IUnitOfWork CreateUnitOfWork(string provider, string connectionString)
+        {
+            if (string.Equals(provider, "Dapper", StringComparison.OrdinalIgnoreCase))
+                return new DapperUnitOfWork(connectionString);
+            return new EfUnitOfWork(connectionString);
         }
     }
 }

@@ -8,20 +8,22 @@ namespace F1DriverSystem.Core
 {
     /// <summary>
     /// Бизнес-логика каталога этапов (Гран-при). Реализует интерфейс IRaceLogic.
-    /// Класс зависит только от абстракции IRepository, конкретная реализация
+    /// Класс зависит только от абстракции IUnitOfWork, конкретная реализация
     /// внедряется IoC-контейнером (Ninject) через конструктор.
     /// </summary>
     public class RaceLogic : IRaceLogic
     {
+        private readonly IUnitOfWork unitOfWork;
         private readonly IRepository<Race> repository;
 
         /// <summary>
-        /// Создаёт объект бизнес-логики с внедрённым репозиторием.
+        /// Создаёт объект бизнес-логики с внедрённой единицей работы.
         /// </summary>
-        /// <param name="repository">Репозиторий этапов, внедряемый DI-контейнером.</param>
-        public RaceLogic(IRepository<Race> repository)
+        /// <param name="unitOfWork">Единица работы, внедряемая DI-контейнером.</param>
+        public RaceLogic(IUnitOfWork unitOfWork)
         {
-            this.repository = repository ?? throw new ArgumentNullException(nameof(repository));
+            this.unitOfWork = unitOfWork ?? throw new ArgumentNullException(nameof(unitOfWork));
+            repository = unitOfWork.Races;
         }
 
         /// <summary>
@@ -56,7 +58,7 @@ namespace F1DriverSystem.Core
         }
 
         /// <summary>
-        /// Добавляет новый этап.
+        /// Добавляет новый этап и фиксирует изменения единицей работы.
         /// </summary>
         /// <param name="name">Название этапа.</param>
         /// <param name="country">Страна проведения.</param>
@@ -66,11 +68,12 @@ namespace F1DriverSystem.Core
         {
             if (!IsValid(name, country, laps)) return false;
             repository.Add(new Race(GetNextAvailableId(), name.Trim(), country.Trim(), laps));
+            unitOfWork.Save();
             return true;
         }
 
         /// <summary>
-        /// Обновляет данные этапа.
+        /// Обновляет данные этапа и фиксирует изменения единицей работы.
         /// </summary>
         /// <param name="id">Идентификатор этапа.</param>
         /// <param name="name">Новое название.</param>
@@ -80,17 +83,21 @@ namespace F1DriverSystem.Core
         public bool UpdateRace(int id, string name, string country, int laps)
         {
             if (!IsValid(name, country, laps) || id <= 0) return false;
-            return repository.Update(new Race(id, name.Trim(), country.Trim(), laps));
+            bool updated = repository.Update(new Race(id, name.Trim(), country.Trim(), laps));
+            if (updated) unitOfWork.Save();
+            return updated;
         }
 
         /// <summary>
-        /// Удаляет этап по идентификатору.
+        /// Удаляет этап по идентификатору и фиксирует изменения единицей работы.
         /// </summary>
         /// <param name="id">Идентификатор этапа.</param>
         /// <returns>true, если этап удалён.</returns>
         public bool DeleteRace(int id)
         {
-            return repository.Delete(id);
+            bool deleted = repository.Delete(id);
+            if (deleted) unitOfWork.Save();
+            return deleted;
         }
 
         /// <summary>

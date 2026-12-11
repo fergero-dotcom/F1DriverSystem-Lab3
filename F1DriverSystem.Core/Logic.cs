@@ -7,20 +7,22 @@ namespace F1DriverSystem.Core
 {
     /// <summary>
     /// Бизнес-логика системы учёта гонщиков Формулы-1. Реализует интерфейс ILogic.
-    /// Класс зависит только от абстракции IRepository, конкретная реализация
+    /// Класс зависит только от абстракции IUnitOfWork, конкретная реализация
     /// внедряется IoC-контейнером (Ninject) через конструктор.
     /// </summary>
     public class Logic : ILogic
     {
+        private readonly IUnitOfWork unitOfWork;
         private readonly IRepository<Driver> repository;
 
         /// <summary>
-        /// Создаёт объект бизнес-логики с внедрённым репозиторием.
+        /// Создаёт объект бизнес-логики с внедрённой единицей работы.
         /// </summary>
-        /// <param name="repository">Репозиторий гонщиков, внедряемый DI-контейнером.</param>
-        public Logic(IRepository<Driver> repository)
+        /// <param name="unitOfWork">Единица работы, внедряемая DI-контейнером.</param>
+        public Logic(IUnitOfWork unitOfWork)
         {
-            this.repository = repository ?? throw new ArgumentNullException(nameof(repository));
+            this.unitOfWork = unitOfWork ?? throw new ArgumentNullException(nameof(unitOfWork));
+            repository = unitOfWork.Drivers;
         }
 
         /// <summary>
@@ -49,7 +51,7 @@ namespace F1DriverSystem.Core
         }
 
         /// <summary>
-        /// Добавляет нового гонщика.
+        /// Добавляет нового гонщика и фиксирует изменения единицей работы.
         /// </summary>
         /// <param name="name">Имя гонщика.</param>
         /// <param name="team">Название команды.</param>
@@ -59,6 +61,7 @@ namespace F1DriverSystem.Core
         {
             if (!IsValid(name, team, points)) return false;
             repository.Add(new Driver(GetNextAvailableId(), name.Trim(), team.Trim(), points));
+            unitOfWork.Save();
             return true;
         }
 
@@ -82,17 +85,19 @@ namespace F1DriverSystem.Core
         }
 
         /// <summary>
-        /// Удаляет гонщика по идентификатору.
+        /// Удаляет гонщика по идентификатору и фиксирует изменения единицей работы.
         /// </summary>
         /// <param name="id">Идентификатор гонщика.</param>
         /// <returns>true, если гонщик удалён.</returns>
         public bool DeleteDriver(int id)
         {
-            return repository.Delete(id);
+            bool deleted = repository.Delete(id);
+            if (deleted) unitOfWork.Save();
+            return deleted;
         }
 
         /// <summary>
-        /// Обновляет данные гонщика.
+        /// Обновляет данные гонщика и фиксирует изменения единицей работы.
         /// </summary>
         /// <param name="id">Идентификатор гонщика.</param>
         /// <param name="name">Новое имя.</param>
@@ -102,7 +107,9 @@ namespace F1DriverSystem.Core
         public bool UpdateDriver(int id, string name, string team, int points)
         {
             if (!IsValid(name, team, points) || id <= 0) return false;
-            return repository.Update(new Driver(id, name.Trim(), team.Trim(), points));
+            bool updated = repository.Update(new Driver(id, name.Trim(), team.Trim(), points));
+            if (updated) unitOfWork.Save();
+            return updated;
         }
 
         /// <summary>
