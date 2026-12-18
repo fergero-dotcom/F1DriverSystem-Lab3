@@ -1,23 +1,15 @@
 using System;
-using System.Data.Entity;
-using System.Linq;
 using F1DriverSystem.Core;
 using F1DriverSystem.Models;
 
 namespace F1DriverSystem.DataAccessLayer
 {
-    /// <summary>
-    /// Единица работы на Entity Framework 6: все репозитории работают через один контекст,
-    /// а изменения фиксируются одним вызовом Save.
-    /// </summary>
-    public sealed class EfUnitOfWork : IUnitOfWork
+    /// <summary>Общий EF-контекст: Save сохраняет группу изменений, Rollback отменяет её.</summary>
+    public sealed class EfUnitOfWork : ITransactionalUnitOfWork
     {
         private readonly DBContext context;
+        private bool disposed;
 
-        /// <summary>
-        /// Создаёт единицу работы и гарантирует наличие базы данных.
-        /// </summary>
-        /// <param name="connectionString">Строка подключения к базе данных.</param>
         public EfUnitOfWork(string connectionString)
         {
             if (string.IsNullOrWhiteSpace(connectionString))
@@ -28,39 +20,37 @@ namespace F1DriverSystem.DataAccessLayer
             Races = new EntityRepository<Race>(context);
         }
 
-        /// <summary>
-        /// Репозиторий гонщиков.
-        /// </summary>
         public IRepository<Driver> Drivers { get; private set; }
-
-        /// <summary>
-        /// Репозиторий этапов.
-        /// </summary>
         public IRepository<Race> Races { get; private set; }
 
-        /// <summary>
-        /// Фиксирует все изменения одной операцией и очищает кэш контекста,
-        /// чтобы долгоживущий объект (Singleton) не хранил устаревшие данные.
-        /// </summary>
+        /// <summary>EF сохраняет группу в транзакции; после успеха или ошибки очищает отслеживание.</summary>
         public void Save()
         {
-            try
-            {
-                context.SaveChanges();
-            }
+            EnsureNotDisposed();
+            try { context.SaveChanges(); }
+            finally { EntityRepository<Driver>.ClearPending(context); }
+        }
+
+        public void Rollback()
+        {
+            EnsureNotDisposed();
+            EntityRepository<Driver>.ClearPending(context);
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            try { Rollback(); }
             finally
             {
-                foreach (var entry in context.ChangeTracker.Entries().ToList())
-                    entry.State = EntityState.Detached;
+                disposed = true;
+                context.Dispose();
             }
         }
 
-        /// <summary>
-        /// Освобождает общий контекст.
-        /// </summary>
-        public void Dispose()
+        private void EnsureNotDisposed()
         {
-            context.Dispose();
+            if (disposed) throw new ObjectDisposedException(nameof(EfUnitOfWork));
         }
     }
 }

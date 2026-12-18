@@ -7,45 +7,39 @@ using F1DriverSystem.Models;
 namespace F1DriverSystem.DataAccessLayer
 {
     /// <summary>
-    /// Репозиторий на основе Entity Framework 6: CRUD-операции через DbContext.
-    /// Работает в двух режимах: автономном (свой контекст на каждую операцию, сохранение сразу)
-    /// и в составе единицы работы (общий контекст, сохранение выполняет IUnitOfWork.Save).
+    /// EF-репозиторий. Автономный режим сохраняет запись сразу; общий контекст сохраняет его владелец.
+    /// Чтение возвращает снимки с учётом собственных несохранённых изменений, без неявной записи.
+    /// Модель ограничена плоскими сущностями; снимки не копируют графы навигационных свойств.
     /// </summary>
-    /// <typeparam name="T">Тип доменной сущности.</typeparam>
     public class EntityRepository<T> : IRepository<T> where T : class, IDomainObject
     {
         private readonly string connectionString;
         private readonly DBContext sharedContext;
 
-        /// <summary>
-        /// Создаёт автономный репозиторий с указанной строкой подключения.
-        /// </summary>
-        /// <param name="connectionString">Строка подключения к базе данных.</param>
         public EntityRepository(string connectionString)
         {
-            EntityMap.For<T>();
+            if (string.IsNullOrWhiteSpace(connectionString))
+                throw new ArgumentException("Строка подключения не задана.", nameof(connectionString));
             this.connectionString = connectionString;
         }
 
-        /// <summary>
-        /// Создаёт репозиторий, работающий через общий контекст единицы работы.
-        /// </summary>
-        /// <param name="context">Общий контекст; его жизненным циклом управляет единица работы.</param>
+        /// <summary>Жизненным циклом общего контекста и сохранением управляет вызывающая сторона.</summary>
         public EntityRepository(DBContext context)
         {
-            EntityMap.For<T>();
             sharedContext = context ?? throw new ArgumentNullException(nameof(context));
         }
 
-        /// <summary>
-        /// Выполняет операцию в нужном контексте. В автономном режиме сразу сохраняет изменения.
-        /// </summary>
-        /// <typeparam name="TResult">Тип результата операции.</typeparam>
-        /// <param name="work">Операция над контекстом.</param>
-        /// <returns>Результат операции.</returns>
         private TResult Run<TResult>(Func<DBContext, TResult> work)
         {
-            if (sharedContext != null) return work(sharedContext);
+            if (sharedContext != null)
+            {
+                try { return work(sharedContext); }
+                catch
+                {
+                    ClearPending(sharedContext);
+                    throw;
+                }
+            }
             using (var context = new DBContext(connectionString))
             {
                 TResult result = work(context);
@@ -54,78 +48,105 @@ namespace F1DriverSystem.DataAccessLayer
             }
         }
 
-        /// <summary>
-        /// Добавляет сущность в базу данных.
-        /// </summary>
-        /// <param name="entity">Добавляемая сущность.</param>
+        internal static void ClearPending(DBContext context)
+        {
+            foreach (var entry in context.ChangeTracker.Entries().ToList())
+                entry.State = EntityState.Detached;
+        }
+
+        private static T Snapshot(DBContext context, T entity)
+        {
+            return (T)context.Entry(entity).CurrentValues.ToObject();
+        }
+
+        private static T FindCurrent(DBContext context, int id)
+        {
+            var tracked = context.ChangeTracker.Entries<T>().SingleOrDefault(x => x.Entity.ID == id);
+            if (tracked != null)
+                return tracked.State == EntityState.Deleted ? null : tracked.Entity;
+            return context.Set<T>().Find(id);
+        }
+
+        /// <summary>Добавляет копию сущности; в составе UoW запись фиксируется при Save.</summary>
         public void Add(T entity)
         {
             Validate(entity);
-            Run(context => { context.Set<T>().Add(entity); return true; });
-        }
-
-        /// <summary>
-        /// Удаляет сущность из базы данных по идентификатору.
-        /// </summary>
-        /// <param name="id">Идентификатор сущности.</param>
-        /// <returns>true, если сущность удалена.</returns>
-        public bool Delete(int id)
-        {
-            return Run(context =>
+            Run(context =>
             {
-                T entity = context.Set<T>().Find(id);
-                if (entity == null) return false;
-                context.Set<T>().Remove(entity);
+                var deleted = context.ChangeTracker.Entries<T>()
+                    .SingleOrDefault(x => x.Entity.ID == entity.ID && x.State == EntityState.Deleted);
+                if (deleted != null)
+                {
+                    deleted.CurrentValues.SetValues(entity);
+                    deleted.State = EntityState.Modified;
+                }
+                else
+                {
+                    if (FindCurrent(context, entity.ID) != null)
+                        throw new InvalidOperationException("Сущность с таким ID уже существует.");
+                    T copy = context.Set<T>().Create();
+                    context.Set<T>().Add(copy);
+                    context.Entry(copy).CurrentValues.SetValues(entity);
+                }
                 return true;
             });
         }
 
-        /// <summary>
-        /// Возвращает все сущности из базы данных, отсортированные по идентификатору.
-        /// </summary>
-        /// <returns>Список всех сущностей.</returns>
-        public List<T> ReadAll()
+        /// <summary>Удаляет текущую запись; возвращает false, если она отсутствует или уже удалена.</summary>
+        public bool Delete(int id)
         {
-            return Run(context => context.Set<T>().AsNoTracking().ToList().OrderBy(x => x.ID).ToList());
+            return Run(context =>
+            {
+                T stored = FindCurrent(context, id);
+                if (stored == null) return false;
+                context.Set<T>().Remove(stored);
+                return true;
+            });
         }
 
-        /// <summary>
-        /// Находит сущность в базе данных по идентификатору.
-        /// </summary>
-        /// <param name="id">Идентификатор сущности.</param>
-        /// <returns>Сущность или null, если она не найдена.</returns>
+        /// <summary>Возвращает упорядоченные снимки, включая добавления и изменения, исключая удаления.</summary>
+        public List<T> ReadAll()
+        {
+            return Run(context =>
+            {
+                var result = context.Set<T>().AsNoTracking().ToList().ToDictionary(x => x.ID);
+                foreach (var entry in context.ChangeTracker.Entries<T>().ToList())
+                {
+                    if (entry.State == EntityState.Deleted) result.Remove(entry.Entity.ID);
+                    else if (entry.State == EntityState.Added || entry.State == EntityState.Modified)
+                        result[entry.Entity.ID] = (T)entry.CurrentValues.ToObject();
+                }
+                return result.Values.OrderBy(x => x.ID).ToList();
+            });
+        }
+
+        /// <summary>Возвращает независимый снимок текущей записи или null.</summary>
         public T ReadById(int id)
         {
             return Run(context =>
             {
-                T entity = context.Set<T>().Find(id);
-                if (entity != null && context.Entry(entity).State == EntityState.Unchanged)
-                    context.Entry(entity).State = EntityState.Detached;
-                return entity;
+                T stored = FindCurrent(context, id);
+                if (stored == null) return null;
+                T copy = Snapshot(context, stored);
+                if (context.Entry(stored).State == EntityState.Unchanged)
+                    context.Entry(stored).State = EntityState.Detached;
+                return copy;
             });
         }
 
-        /// <summary>
-        /// Обновляет сущность в базе данных.
-        /// </summary>
-        /// <param name="entity">Сущность с обновлёнными данными.</param>
-        /// <returns>true, если сущность обновлена.</returns>
+        /// <summary>Копирует новые значения в существующую запись; при отсутствии возвращает false.</summary>
         public bool Update(T entity)
         {
             Validate(entity);
             return Run(context =>
             {
-                T stored = context.Set<T>().Find(entity.ID);
+                T stored = FindCurrent(context, entity.ID);
                 if (stored == null) return false;
                 context.Entry(stored).CurrentValues.SetValues(entity);
                 return true;
             });
         }
 
-        /// <summary>
-        /// Проверяет корректность сущности перед записью в базу данных.
-        /// </summary>
-        /// <param name="entity">Проверяемая сущность.</param>
         private static void Validate(T entity)
         {
             if (entity == null) throw new ArgumentNullException(nameof(entity));
