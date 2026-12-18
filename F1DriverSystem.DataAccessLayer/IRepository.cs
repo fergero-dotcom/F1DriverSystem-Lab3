@@ -4,8 +4,7 @@ using F1DriverSystem.Models;
 namespace F1DriverSystem.DataAccessLayer
 {
     /// <summary>
-    /// Контракт чтения доменных сущностей. Клиентам, которым нужны только выборки,
-    /// достаточно этого интерфейса, методы изменения данных им не навязываются.
+    /// Описывает чтение сущностей без операций изменения.
     /// </summary>
     /// <typeparam name="T">Тип доменной сущности.</typeparam>
     public interface IReadOnlyRepository<T> where T : class, IDomainObject
@@ -25,7 +24,7 @@ namespace F1DriverSystem.DataAccessLayer
     }
 
     /// <summary>
-    /// Контракт изменения доменных сущностей: добавление, обновление и удаление.
+    /// Описывает добавление, изменение и удаление сущностей.
     /// </summary>
     /// <typeparam name="T">Тип доменной сущности.</typeparam>
     public interface IWriteOnlyRepository<T> where T : class, IDomainObject
@@ -56,9 +55,8 @@ namespace F1DriverSystem.DataAccessLayer
     }
 
     /// <summary>
-    /// Фасад CRUD-операций: объединяет контракты чтения и изменения.
-    /// Не зависит от способа хранения данных. Клиентам, которым нужна только часть
-    /// операций, следует зависеть от IReadOnlyRepository или IWriteOnlyRepository.
+    /// Объединяет чтение и изменение сущностей.
+    /// Если нужна только часть операций, используйте отдельный интерфейс.
     /// </summary>
     /// <typeparam name="T">Тип доменной сущности.</typeparam>
     public interface IRepository<T> : IReadOnlyRepository<T>, IWriteOnlyRepository<T>

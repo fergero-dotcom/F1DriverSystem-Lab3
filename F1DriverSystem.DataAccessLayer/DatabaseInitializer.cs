@@ -7,7 +7,7 @@ using System.IO;
 namespace F1DriverSystem.DataAccessLayer
 {
     /// <summary>
-    /// Инициализатор базы данных: создаёт базу и схему таблиц при первом обращении.
+    /// Создаёт базу и таблицы при первом обращении.
     /// </summary>
     public static class DatabaseInitializer
     {
@@ -15,8 +15,8 @@ namespace F1DriverSystem.DataAccessLayer
         private static readonly HashSet<string> Initialized = new HashSet<string>();
 
         /// <summary>
-        /// Гарантирует существование базы данных и таблиц. Потокобезопасен;
-        /// повторные вызовы с той же строкой подключения игнорируются.
+        /// Создаёт базу и таблицы, если их нет. Защищает от одновременных вызовов;
+        /// повторный вызов с той же строкой подключения пропускается.
         /// </summary>
         /// <param name="connectionString">Строка подключения к базе данных.</param>
         public static void EnsureCreated(string connectionString)

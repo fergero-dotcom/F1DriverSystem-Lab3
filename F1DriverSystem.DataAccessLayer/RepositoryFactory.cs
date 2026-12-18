@@ -5,13 +5,12 @@ using F1DriverSystem.Models;
 namespace F1DriverSystem.DataAccessLayer
 {
     /// <summary>
-    /// Фабрика репозиториев. Оставлена для обратной совместимости и тестов;
-    /// в приложениях зависимости разрешаются через IoC-контейнер Ninject.
+    /// Создаёт репозитории для прежних вызовов и тестов. Приложения используют Ninject.
     /// </summary>
     public static class RepositoryFactory
     {
         /// <summary>
-        /// Создаёт репозиторий по настройкам App.config (RepositoryProvider и F1Database).
+        /// Создаёт репозиторий по RepositoryProvider и F1Database из App.config.
         /// </summary>
         /// <typeparam name="T">Тип доменной сущности.</typeparam>
         /// <returns>Репозиторий указанного в конфигурации провайдера.</returns>
@@ -25,7 +24,7 @@ namespace F1DriverSystem.DataAccessLayer
         }
 
         /// <summary>
-        /// Создаёт репозиторий заданного провайдера с указанной строкой подключения.
+        /// Создаёт репозиторий выбранного провайдера со строкой подключения.
         /// </summary>
         /// <typeparam name="T">Тип доменной сущности.</typeparam>
         /// <param name="provider">Провайдер доступа к данным: EF или Dapper.</param>

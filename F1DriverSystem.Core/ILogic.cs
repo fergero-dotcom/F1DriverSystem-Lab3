@@ -3,9 +3,7 @@ using System.Collections.Generic;
 namespace F1DriverSystem.Core
 {
     /// <summary>
-    /// Абстракция бизнес-логики системы учёта гонщиков Формулы-1.
-    /// Слой представления зависит только от этого интерфейса,
-    /// конкретная реализация внедряется IoC-контейнером (Ninject).
+    /// Описывает операции с гонщиками для интерфейса приложения.
     /// </summary>
     public interface ILogic
     {
@@ -19,7 +17,7 @@ namespace F1DriverSystem.Core
         bool AddDriver(string name, string team, int points);
 
         /// <summary>
-        /// Возвращает список всех гонщиков, отсортированный по идентификатору.
+        /// Возвращает всех гонщиков по возрастанию ID.
         /// </summary>
         /// <returns>Список гонщиков.</returns>
         List<Driver> GetAllDrivers();

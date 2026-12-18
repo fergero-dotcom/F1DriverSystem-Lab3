@@ -3,8 +3,7 @@ using System.Collections.Generic;
 namespace F1DriverSystem.Core
 {
     /// <summary>
-    /// Абстракция аналитических расчётов над гонщиками.
-    /// Работает только с переданными данными и не обращается к хранилищу.
+    /// Задаёт расчёты по гонщикам. Использует переданные данные, не обращаясь к хранилищу.
     /// </summary>
     public interface IDriverAnalyticsService
     {

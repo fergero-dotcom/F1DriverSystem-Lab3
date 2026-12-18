@@ -9,8 +9,8 @@ using F1DriverSystem.Models;
 namespace F1DriverSystem.DataAccessLayer
 {
     /// <summary>
-    /// SQL-репозиторий: автономная запись фиксируется сразу; внутри UoW — только при Save.
-    /// Чтение возвращает независимые объекты и видит собственные изменения текущей транзакции.
+    /// Репозиторий Dapper: читает копии данных с учётом своей транзакции.
+    /// Без UoW сохраняет сразу, с UoW — при Save.
     /// </summary>
     public class DapperRepository<T> : IRepository<T> where T : class, IDomainObject
     {

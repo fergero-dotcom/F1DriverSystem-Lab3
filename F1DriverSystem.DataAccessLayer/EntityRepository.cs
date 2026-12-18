@@ -7,9 +7,8 @@ using F1DriverSystem.Models;
 namespace F1DriverSystem.DataAccessLayer
 {
     /// <summary>
-    /// EF-репозиторий. Автономный режим сохраняет запись сразу; общий контекст сохраняет его владелец.
-    /// Чтение возвращает снимки с учётом собственных несохранённых изменений, без неявной записи.
-    /// Модель ограничена плоскими сущностями; снимки не копируют графы навигационных свойств.
+    /// Репозиторий EF для плоских сущностей. Чтение возвращает копии с учётом своих изменений.
+    /// Без UoW запись сохраняется сразу, с UoW — при Save. Связанные объекты не копируются.
     /// </summary>
     public class EntityRepository<T> : IRepository<T> where T : class, IDomainObject
     {
@@ -23,7 +22,9 @@ namespace F1DriverSystem.DataAccessLayer
             this.connectionString = connectionString;
         }
 
-        /// <summary>Жизненным циклом общего контекста и сохранением управляет вызывающая сторона.</summary>
+        /// <summary>
+        /// Общий контекст и сохранение контролирует вызывающий код.
+        /// </summary>
         public EntityRepository(DBContext context)
         {
             sharedContext = context ?? throw new ArgumentNullException(nameof(context));
@@ -67,7 +68,9 @@ namespace F1DriverSystem.DataAccessLayer
             return context.Set<T>().Find(id);
         }
 
-        /// <summary>Добавляет копию сущности; в составе UoW запись фиксируется при Save.</summary>
+        /// <summary>
+        /// Добавляет копию сущности. При работе с UoW сохраняет её после Save.
+        /// </summary>
         public void Add(T entity)
         {
             Validate(entity);
@@ -92,7 +95,9 @@ namespace F1DriverSystem.DataAccessLayer
             });
         }
 
-        /// <summary>Удаляет текущую запись; возвращает false, если она отсутствует или уже удалена.</summary>
+        /// <summary>
+        /// Удаляет запись. Возвращает false, если записи нет или она уже удалена.
+        /// </summary>
         public bool Delete(int id)
         {
             return Run(context =>
@@ -104,7 +109,9 @@ namespace F1DriverSystem.DataAccessLayer
             });
         }
 
-        /// <summary>Возвращает упорядоченные снимки, включая добавления и изменения, исключая удаления.</summary>
+        /// <summary>
+        /// Возвращает копии по ID с учётом добавлений, изменений и удалений.
+        /// </summary>
         public List<T> ReadAll()
         {
             return Run(context =>
@@ -120,7 +127,9 @@ namespace F1DriverSystem.DataAccessLayer
             });
         }
 
-        /// <summary>Возвращает независимый снимок текущей записи или null.</summary>
+        /// <summary>
+        /// Возвращает копию записи или null, если она не найдена.
+        /// </summary>
         public T ReadById(int id)
         {
             return Run(context =>
@@ -134,7 +143,9 @@ namespace F1DriverSystem.DataAccessLayer
             });
         }
 
-        /// <summary>Копирует новые значения в существующую запись; при отсутствии возвращает false.</summary>
+        /// <summary>
+        /// Обновляет запись. Возвращает false, если она не найдена.
+        /// </summary>
         public bool Update(T entity)
         {
             Validate(entity);

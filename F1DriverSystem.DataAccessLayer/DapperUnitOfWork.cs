@@ -6,7 +6,9 @@ using F1DriverSystem.Models;
 
 namespace F1DriverSystem.DataAccessLayer
 {
-    /// <summary>Последовательная SQL-сессия. Чтение не создаёт транзакций; запись начинает транзакцию лениво.</summary>
+    /// <summary>
+    /// Общее SQL-подключение. Транзакция начинается при записи, а не при чтении.
+    /// </summary>
     internal sealed class DapperSession : IDisposable
     {
         private readonly SqlConnection connection;
@@ -99,7 +101,9 @@ namespace F1DriverSystem.DataAccessLayer
         }
     }
 
-    /// <summary>Общие подключение и транзакция для репозиториев. Не предназначен для параллельных вызовов.</summary>
+    /// <summary>
+    /// Объединяет репозитории в одной SQL-транзакции. Не поддерживает параллельные вызовы.
+    /// </summary>
     public sealed class DapperUnitOfWork : ITransactionalUnitOfWork
     {
         private readonly DapperSession session;
@@ -116,7 +120,9 @@ namespace F1DriverSystem.DataAccessLayer
 
         public IRepository<Driver> Drivers { get; private set; }
         public IRepository<Race> Races { get; private set; }
-        /// <summary>Диагностика наличия SQL-транзакции; чтение этого свойства не открывает соединение.</summary>
+        /// <summary>
+        /// Показывает, есть ли транзакция, не открывая подключение.
+        /// </summary>
         public bool HasActiveTransaction { get { return session.HasTransaction; } }
         public void Save() { session.Commit(); }
         public void Rollback() { session.Rollback(); }
