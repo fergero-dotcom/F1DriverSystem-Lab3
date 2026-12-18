@@ -1,11 +1,13 @@
 using System;
 using System.Configuration;
 using F1DriverSystem.DataAccessLayer;
+using F1DriverSystem.Models;
+using Ninject;
 using Ninject.Modules;
 
 namespace F1DriverSystem.Core
 {
-    /// <summary>Регистрирует единицу работы и бизнес-логику в Ninject.</summary>
+    /// <summary>Регистрирует зависимости бизнес-логики и общую единицу работы.</summary>
     public class SimpleConfigModule : NinjectModule
     {
         public override void Load()
@@ -23,16 +25,19 @@ namespace F1DriverSystem.Core
             Bind<IUnitOfWork>()
                 .ToMethod(context => CreateUnitOfWork(provider, connectionString))
                 .InSingletonScope();
+            // Контейнер внедряет те же репозитории, которыми владеет единица работы.
+            Bind<IRepository<Driver>>()
+                .ToMethod(context => context.Kernel.Get<IUnitOfWork>().Drivers)
+                .InSingletonScope();
+            Bind<IRepository<Race>>()
+                .ToMethod(context => context.Kernel.Get<IUnitOfWork>().Races)
+                .InSingletonScope();
+            Bind<IDriverAnalyticsService>().To<DriverAnalyticsService>().InSingletonScope();
             Bind<ILogic>().To<Logic>().InSingletonScope();
             Bind<IRaceLogic>().To<RaceLogic>().InSingletonScope();
         }
 
-        /// <summary>
-        /// Создаёт единицу работы выбранного провайдера.
-        /// </summary>
-        /// <param name="provider">Провайдер доступа к данным: EF или Dapper.</param>
-        /// <param name="connectionString">Строка подключения к базе данных.</param>
-        /// <returns>Единица работы указанного провайдера.</returns>
+        /// <summary>Создаёт единицу работы выбранного провайдера.</summary>
         private static IUnitOfWork CreateUnitOfWork(string provider, string connectionString)
         {
             if (string.Equals(provider, "Dapper", StringComparison.OrdinalIgnoreCase))

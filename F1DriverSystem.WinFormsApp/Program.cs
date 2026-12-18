@@ -1,8 +1,7 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 using System.Windows.Forms;
+using F1DriverSystem.Core;
+using Ninject;
 
 namespace F1DriverSystem.WinFormsApp
 {
@@ -13,8 +12,10 @@ namespace F1DriverSystem.WinFormsApp
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-
-            Application.Run(new MainForm());
+            using (IKernel kernel = new StandardKernel(new SimpleConfigModule()))
+            {
+                Application.Run(new MainForm(kernel.Get<ILogic>()));
+            }
         }
     }
 }

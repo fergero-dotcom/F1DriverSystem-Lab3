@@ -2,27 +2,18 @@ using System;
 using System.Collections.Generic;
 using System.Windows.Forms;
 using F1DriverSystem.Core;
-using Ninject;
 
 namespace F1DriverSystem.WinFormsApp
 {
-    /// <summary>
-    /// Главная форма системы учёта гонщиков Ф1.
-    /// Приложение зависит только от абстракции ILogic, объект бизнес-логики
-    /// создаётся через IoC-контейнер Ninject.
-    /// </summary>
+    /// <summary>Показывает гонщиков и передаёт действия пользователя внедрённой бизнес-логике.</summary>
     public partial class MainForm : Form
     {
-        private static readonly IKernel ninjectKernel =
-            new StandardKernel(new SimpleConfigModule());
+        private readonly ILogic logic;
 
-        private readonly ILogic logic = ninjectKernel.Get<ILogic>();
-
-        /// <summary>
-        /// Инициализирует главную форму и загружает список гонщиков.
-        /// </summary>
-        public MainForm()
+        /// <summary>Инициализирует форму с внедрённой бизнес-логикой и загружает список гонщиков.</summary>
+        public MainForm(ILogic logic)
         {
+            this.logic = logic ?? throw new ArgumentNullException(nameof(logic));
             InitializeComponent();
             cmbFilterTeam.Items.Clear();
             cmbFilterTeam.Items.AddRange(new object[] { "Mercedes", "Ferrari", "McLaren", "Red Bull Racing", "Racing Bulls", "Alpine", "Haas F1 Team", "Audi", "Williams", "Aston Martin", "Cadillac" });
@@ -30,10 +21,7 @@ namespace F1DriverSystem.WinFormsApp
             RefreshGrid(logic.GetAllDrivers());
         }
 
-        /// <summary>
-        /// Обновляет таблицу гонщиков.
-        /// </summary>
-        /// <param name="drivers">Список гонщиков для отображения.</param>
+        /// <summary>Обновляет таблицу гонщиков.</summary>
         private void RefreshGrid(List<Driver> drivers)
         {
             dataGridViewDrivers.DataSource = null;
@@ -46,22 +34,14 @@ namespace F1DriverSystem.WinFormsApp
             if (dataGridViewDrivers.Columns["Points"] != null) dataGridViewDrivers.Columns["Points"].HeaderText = "Очки";
         }
 
-        /// <summary>
-        /// Возвращает выбранного в таблице гонщика.
-        /// </summary>
-        /// <returns>Выбранный гонщик или null.</returns>
+        /// <summary>Возвращает выбранного гонщика или null.</summary>
         private Driver GetSelectedDriver()
         {
-            if (dataGridViewDrivers.CurrentRow == null)
-            {
-                return null;
-            }
+            if (dataGridViewDrivers.CurrentRow == null) return null;
             return dataGridViewDrivers.CurrentRow.DataBoundItem as Driver;
         }
 
-        /// <summary>
-        /// Обработчик кнопки добавления гонщика.
-        /// </summary>
+        /// <summary>Открывает диалог добавления гонщика.</summary>
         private void btnAdd_Click(object sender, EventArgs e)
         {
             using (EditDriverForm form = new EditDriverForm(null))
@@ -72,9 +52,7 @@ namespace F1DriverSystem.WinFormsApp
                 }
         }
 
-        /// <summary>
-        /// Обработчик кнопки редактирования гонщика.
-        /// </summary>
+        /// <summary>Открывает диалог редактирования выбранного гонщика.</summary>
         private void btnEdit_Click(object sender, EventArgs e)
         {
             Driver selected = GetSelectedDriver();
@@ -87,9 +65,7 @@ namespace F1DriverSystem.WinFormsApp
                 }
         }
 
-        /// <summary>
-        /// Обработчик кнопки удаления гонщика.
-        /// </summary>
+        /// <summary>Удаляет выбранного гонщика.</summary>
         private void btnDelete_Click(object sender, EventArgs e)
         {
             Driver selected = GetSelectedDriver();
@@ -98,9 +74,7 @@ namespace F1DriverSystem.WinFormsApp
             RefreshGrid(logic.GetAllDrivers());
         }
 
-        /// <summary>
-        /// Обработчик кнопки фильтрации по команде.
-        /// </summary>
+        /// <summary>Показывает гонщиков указанной команды.</summary>
         private void btnFilter_Click(object sender, EventArgs e)
         {
             if (string.IsNullOrWhiteSpace(cmbFilterTeam.Text))
@@ -108,17 +82,13 @@ namespace F1DriverSystem.WinFormsApp
             RefreshGrid(logic.GetDriversByTeam(cmbFilterTeam.Text));
         }
 
-        /// <summary>
-        /// Обработчик кнопки сброса фильтра.
-        /// </summary>
+        /// <summary>Сбрасывает фильтр команды.</summary>
         private void btnResetFilter_Click(object sender, EventArgs e)
         {
             RefreshGrid(logic.GetAllDrivers());
         }
 
-        /// <summary>
-        /// Обработчик кнопки расчёта среднего количества очков.
-        /// </summary>
+        /// <summary>Показывает среднее количество очков.</summary>
         private void btnCalculateAvg_Click(object sender, EventArgs e)
         {
             lblAvgPoints.Text = "Среднее количество очков: " + logic.CalculateAveragePoints().ToString("F2");

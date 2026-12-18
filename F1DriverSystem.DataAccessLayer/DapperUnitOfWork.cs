@@ -7,106 +7,107 @@ using F1DriverSystem.Models;
 namespace F1DriverSystem.DataAccessLayer
 {
     /// <summary>
-    /// Общая сессия Dapper: одно подключение и текущая транзакция для всех репозиториев единицы работы.
+    /// Общее SQL-подключение. Транзакция начинается при записи, а не при чтении.
     /// </summary>
     internal sealed class DapperSession : IDisposable
     {
         private readonly SqlConnection connection;
         private SqlTransaction transaction;
+        private bool disposed;
+        private bool faulted;
 
-        /// <summary>
-        /// Создаёт сессию с указанной строкой подключения. Подключение открывается при первом обращении.
-        /// </summary>
-        /// <param name="connectionString">Строка подключения к базе данных.</param>
-        public DapperSession(string connectionString)
+        public DapperSession(string connectionString) { connection = new SqlConnection(connectionString); }
+        public bool HasTransaction { get { return transaction != null; } }
+
+        private void EnsureAvailable()
         {
-            connection = new SqlConnection(connectionString);
+            if (disposed) throw new ObjectDisposedException(nameof(DapperSession));
+            if (faulted) throw new InvalidOperationException("Сессия повреждена после ошибки отката. Создайте новую единицу работы.");
         }
 
-        /// <summary>
-        /// Открытое подключение к базе данных.
-        /// </summary>
-        public IDbConnection Connection
+        public TResult Run<TResult>(Func<IDbConnection, IDbTransaction, TResult> work, bool write)
         {
-            get
+            EnsureAvailable();
+            bool started = false;
+            try
             {
                 if (connection.State != ConnectionState.Open) connection.Open();
-                return connection;
+                if (write && transaction == null)
+                {
+                    transaction = connection.BeginTransaction();
+                    started = true;
+                }
+                TResult result = work(connection, transaction);
+                // Неуспешная запись без предыдущих изменений не оставляет пустую транзакцию.
+                if (started && result is bool && !(bool)(object)result) Rollback();
+                return result;
             }
-        }
-
-        /// <summary>
-        /// Текущая транзакция; создаётся при первом обращении после предыдущей фиксации.
-        /// </summary>
-        public IDbTransaction Transaction
-        {
-            get
+            catch
             {
-                IDbConnection opened = Connection;
-                if (transaction == null) transaction = connection.BeginTransaction();
-                return transaction;
+                try { Rollback(); } catch { /* Сохраняем исходную ошибку; сессия помечена повреждённой. */ }
+                throw;
             }
         }
 
-        /// <summary>
-        /// Фиксирует текущую транзакцию. Если транзакции нет, ничего не делает.
-        /// </summary>
         public void Commit()
         {
+            EnsureAvailable();
             if (transaction == null) return;
-            try
+            try { transaction.Commit(); }
+            catch
             {
-                transaction.Commit();
+                try { Rollback(); } catch { }
+                throw;
             }
             finally
             {
-                transaction.Dispose();
-                transaction = null;
+                if (transaction != null)
+                {
+                    transaction.Dispose();
+                    transaction = null;
+                }
             }
         }
 
-        /// <summary>
-        /// Отменяет текущую транзакцию. Если транзакции нет, ничего не делает.
-        /// </summary>
         public void Rollback()
         {
+            EnsureAvailable();
             if (transaction == null) return;
+            SqlTransaction pending = transaction;
+            transaction = null;
             try
             {
-                transaction.Rollback();
+                // При серверном откате или разрыве соединения транзакция уже завершена.
+                if (pending.Connection != null) pending.Rollback();
             }
-            catch (InvalidOperationException)
+            catch
             {
+                faulted = true;
+                connection.Close();
+                throw;
             }
-            finally
-            {
-                transaction.Dispose();
-                transaction = null;
-            }
+            finally { pending.Dispose(); }
         }
 
-        /// <summary>
-        /// Отменяет незафиксированные изменения и закрывает подключение.
-        /// </summary>
         public void Dispose()
         {
-            Rollback();
-            connection.Dispose();
+            if (disposed) return;
+            try { if (!faulted) Rollback(); }
+            finally
+            {
+                disposed = true;
+                connection.Dispose();
+            }
         }
     }
 
     /// <summary>
-    /// Единица работы на Dapper: все репозитории работают через одно подключение и транзакцию,
-    /// а изменения фиксируются одним вызовом Save.
+    /// Объединяет репозитории в одной SQL-транзакции. Не поддерживает параллельные вызовы.
     /// </summary>
-    public sealed class DapperUnitOfWork : IUnitOfWork
+    public sealed class DapperUnitOfWork : ITransactionalUnitOfWork
     {
         private readonly DapperSession session;
 
-        /// <summary>
-        /// Создаёт единицу работы и гарантирует наличие базы данных.
-        /// </summary>
-        /// <param name="connectionString">Строка подключения к базе данных.</param>
         public DapperUnitOfWork(string connectionString)
         {
             if (string.IsNullOrWhiteSpace(connectionString))
@@ -117,30 +118,14 @@ namespace F1DriverSystem.DataAccessLayer
             Races = new DapperRepository<Race>(session);
         }
 
-        /// <summary>
-        /// Репозиторий гонщиков.
-        /// </summary>
         public IRepository<Driver> Drivers { get; private set; }
-
-        /// <summary>
-        /// Репозиторий этапов.
-        /// </summary>
         public IRepository<Race> Races { get; private set; }
-
         /// <summary>
-        /// Фиксирует все изменения текущей транзакции одной операцией.
+        /// Показывает, есть ли транзакция, не открывая подключение.
         /// </summary>
-        public void Save()
-        {
-            session.Commit();
-        }
-
-        /// <summary>
-        /// Освобождает общее подключение.
-        /// </summary>
-        public void Dispose()
-        {
-            session.Dispose();
-        }
+        public bool HasActiveTransaction { get { return session.HasTransaction; } }
+        public void Save() { session.Commit(); }
+        public void Rollback() { session.Rollback(); }
+        public void Dispose() { session.Dispose(); }
     }
 }
