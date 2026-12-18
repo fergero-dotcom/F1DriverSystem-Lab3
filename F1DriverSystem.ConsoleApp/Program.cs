@@ -7,20 +7,14 @@ using Ninject;
 
 namespace F1DriverSystem.ConsoleApp
 {
-    /// <summary>
-    /// Единое консольное приложение системы учёта Ф1: гонщики и этапы Гран-при.
-    /// Приложение зависит только от абстракций ILogic и IRaceLogic,
-    /// объекты бизнес-логики создаются через IoC-контейнер Ninject.
-    /// </summary>
+    /// <summary>Консольное представление каталогов гонщиков и этапов; бизнес-логика создаётся через Ninject.</summary>
     internal class Program
     {
         private static IKernel ninjectKernel;
         private static ILogic driverLogic;
         private static IRaceLogic raceLogic;
 
-        /// <summary>
-        /// Точка входа в приложение.
-        /// </summary>
+        /// <summary>Создаёт зависимости, запускает меню и освобождает контейнер при выходе.</summary>
         private static int Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
@@ -58,6 +52,10 @@ namespace F1DriverSystem.ConsoleApp
                 Console.Error.WriteLine("Проверьте SQL Server LocalDB и строку F1Database в App.config.");
                 return 1;
             }
+            finally
+            {
+                ninjectKernel?.Dispose();
+            }
         }
 
         private static void Pause()
@@ -65,8 +63,6 @@ namespace F1DriverSystem.ConsoleApp
             Console.WriteLine("\nНажмите Enter для возврата в меню...");
             Console.ReadLine();
         }
-
-        #region Гонщики
 
         private static void DriversMenu()
         {
@@ -119,7 +115,7 @@ namespace F1DriverSystem.ConsoleApp
             {
                 Console.Write("Очки (целое неотрицательное число): ");
                 int points;
-                if (int.TryParse(Console.ReadLine(), out points) && points >= 0) return points;
+                if (int.TryParse(ReadRequired(""), out points) && points >= 0) return points;
                 Console.WriteLine("Введите 0 или больше.");
             }
         }
@@ -159,10 +155,6 @@ namespace F1DriverSystem.ConsoleApp
             string team = ReadRequired("Название команды: ");
             PrintDrivers(driverLogic.GetDriversByTeam(team));
         }
-
-        #endregion
-
-        #region Этапы
 
         private static void RacesMenu()
         {
@@ -233,8 +225,6 @@ namespace F1DriverSystem.ConsoleApp
                 Console.WriteLine("Введите целое число больше нуля.");
             }
         }
-
-        #endregion
 
         private static string ReadRequired(string prompt)
         {

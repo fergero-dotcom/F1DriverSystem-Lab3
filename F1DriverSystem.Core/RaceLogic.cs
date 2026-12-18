@@ -3,33 +3,35 @@ using System.Collections.Generic;
 using System.Linq;
 using F1DriverSystem.DataAccessLayer;
 using F1DriverSystem.Models;
+using Ninject;
 
 namespace F1DriverSystem.Core
 {
-    /// <summary>
-    /// Бизнес-логика каталога этапов (Гран-при). Реализует интерфейс IRaceLogic.
-    /// Класс зависит только от абстракции IUnitOfWork, конкретная реализация
-    /// внедряется IoC-контейнером (Ninject) через конструктор.
-    /// </summary>
+    /// <summary>Управляет каталогом этапов через внедрённый репозиторий и единицу работы.</summary>
     public class RaceLogic : IRaceLogic
     {
         private readonly IUnitOfWork unitOfWork;
         private readonly IRepository<Race> repository;
 
-        /// <summary>
-        /// Создаёт объект бизнес-логики с внедрённой единицей работы.
-        /// </summary>
-        /// <param name="unitOfWork">Единица работы, внедряемая DI-контейнером.</param>
-        public RaceLogic(IUnitOfWork unitOfWork)
+        /// <summary>Получает репозиторий этапов и единицу работы, которой он принадлежит.</summary>
+        /// <param name="repository">Репозиторий этапов.</param>
+        /// <param name="unitOfWork">Единица работы, фиксирующая изменения репозитория.</param>
+        [Inject]
+        public RaceLogic(IRepository<Race> repository, IUnitOfWork unitOfWork)
         {
+            this.repository = repository ?? throw new ArgumentNullException(nameof(repository));
             this.unitOfWork = unitOfWork ?? throw new ArgumentNullException(nameof(unitOfWork));
-            repository = unitOfWork.Races;
+            if (!ReferenceEquals(repository, unitOfWork.Races))
+                throw new ArgumentException("Репозиторий должен принадлежать переданной единице работы.", nameof(repository));
         }
 
-        /// <summary>
-        /// Находит минимальный свободный идентификатор.
-        /// </summary>
-        /// <returns>Первый незанятый положительный идентификатор.</returns>
+        /// <summary>Сохраняет совместимость с клиентами, передающими только единицу работы.</summary>
+        public RaceLogic(IUnitOfWork unitOfWork)
+            : this((unitOfWork ?? throw new ArgumentNullException(nameof(unitOfWork))).Races, unitOfWork)
+        {
+        }
+
+        /// <summary>Возвращает первый незанятый положительный идентификатор.</summary>
         private int GetNextAvailableId()
         {
             var used = new HashSet<int>(repository.ReadAll().Select(x => x.Id));
@@ -38,32 +40,19 @@ namespace F1DriverSystem.Core
             return id;
         }
 
-        /// <summary>
-        /// Возвращает список всех этапов, отсортированный по идентификатору.
-        /// </summary>
-        /// <returns>Список этапов.</returns>
+        /// <summary>Возвращает все этапы по возрастанию идентификатора.</summary>
         public List<Race> GetAllRaces()
         {
             return repository.ReadAll().OrderBy(x => x.Id).ToList();
         }
 
-        /// <summary>
-        /// Находит этап по идентификатору.
-        /// </summary>
-        /// <param name="id">Идентификатор этапа.</param>
-        /// <returns>Этап или null, если он не найден.</returns>
+        /// <summary>Возвращает этап по идентификатору или null, если запись не найдена.</summary>
         public Race FindById(int id)
         {
             return repository.ReadById(id);
         }
 
-        /// <summary>
-        /// Добавляет новый этап и фиксирует изменения единицей работы.
-        /// </summary>
-        /// <param name="name">Название этапа.</param>
-        /// <param name="country">Страна проведения.</param>
-        /// <param name="laps">Количество кругов.</param>
-        /// <returns>true, если этап успешно добавлен.</returns>
+        /// <summary>Добавляет этап и сохраняет изменения; возвращает false при некорректных данных.</summary>
         public bool AddRace(string name, string country, int laps)
         {
             if (!IsValid(name, country, laps)) return false;
@@ -72,14 +61,7 @@ namespace F1DriverSystem.Core
             return true;
         }
 
-        /// <summary>
-        /// Обновляет данные этапа и фиксирует изменения единицей работы.
-        /// </summary>
-        /// <param name="id">Идентификатор этапа.</param>
-        /// <param name="name">Новое название.</param>
-        /// <param name="country">Новая страна проведения.</param>
-        /// <param name="laps">Новое количество кругов.</param>
-        /// <returns>true, если данные обновлены.</returns>
+        /// <summary>Обновляет этап; возвращает false при некорректных данных или отсутствии записи.</summary>
         public bool UpdateRace(int id, string name, string country, int laps)
         {
             if (!IsValid(name, country, laps) || id <= 0) return false;
@@ -88,11 +70,7 @@ namespace F1DriverSystem.Core
             return updated;
         }
 
-        /// <summary>
-        /// Удаляет этап по идентификатору и фиксирует изменения единицей работы.
-        /// </summary>
-        /// <param name="id">Идентификатор этапа.</param>
-        /// <returns>true, если этап удалён.</returns>
+        /// <summary>Удаляет этап и сохраняет изменения; возвращает false, если запись не найдена.</summary>
         public bool DeleteRace(int id)
         {
             bool deleted = repository.Delete(id);
@@ -100,13 +78,7 @@ namespace F1DriverSystem.Core
             return deleted;
         }
 
-        /// <summary>
-        /// Проверяет корректность данных этапа.
-        /// </summary>
-        /// <param name="name">Название этапа.</param>
-        /// <param name="country">Страна проведения.</param>
-        /// <param name="laps">Количество кругов.</param>
-        /// <returns>true, если данные корректны.</returns>
+        /// <summary>Проверяет обязательные строки и положительное количество кругов.</summary>
         private static bool IsValid(string name, string country, int laps)
         {
             return !string.IsNullOrWhiteSpace(name) &&
